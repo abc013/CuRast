@@ -24,4 +24,9 @@ struct Mesh{
 	VulkanCudaSharedMemory vkc_color;
 	VulkanCudaSharedMemory vkc_uv;
 	VulkanCudaSharedMemory vkc_indices;
+
+	bool use_clod;
+	vector<ClodGroup> groups;
+	vector<ClodCluster> clusters;
+	CUdeviceptr cptr_clod_indices = 0;
 };

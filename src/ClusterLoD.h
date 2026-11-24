@@ -1,19 +1,15 @@
+#pragma once
+#include <vector>
 #include "scene/Mesh.h"
-
-class ClusterLodMesh {
-public:
-	Mesh* mesh;
-
-	int currentGroupIndex = 0;
-};
+#include "kernels/HostDeviceInterface.h"
 
 struct ClusterLodContext {
-	ClusterLodMesh* mesh;
+	Mesh* mesh;
 	unsigned int* groupIndeces = nullptr;
 	size_t groupIndecesCount = 0;
 };
 
 class ClusterLodMeshFactory {
 public:
-	static ClusterLodMesh* createClusterLodMesh(Mesh& mesh);
+	static Mesh createClusterLod(Mesh& mesh);
 };

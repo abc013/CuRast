@@ -1195,7 +1195,7 @@ namespace largeGlb{
 					numUniqueNodes++;
 					
 					if (config.generateClods) {
-						auto clod_mesh = ClusterLodMeshFactory::createClusterLodMesh(mesh);
+						mesh = ClusterLodMeshFactory::createClusterLod(mesh);
 					}
 					loaded->meshes.push_back(mesh);
 				}

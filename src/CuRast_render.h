@@ -133,6 +133,14 @@ void drawPoints(Scene* scene, View view, RenderTarget& target){
 	
 }
 
+void drawClodTrianglesVisbuffer(
+	Scene* scene, View view, vector<Mesh>& meshes, CUdeviceptr cptr_meshes,
+	CUdeviceptr cptr_instances, CUdeviceptr cptr_transforms, CUdeviceptr cptr_triangleCountPrefixsum,
+	RenderTarget& target, MappedTextures& mappings
+) {
+
+}
+
 void drawTrianglesVisbuffer(
 	Scene* scene, View view, vector<CMesh>& meshes, 
 	vector<CMesh>& instances, CUdeviceptr cptr_meshes,
@@ -166,7 +174,7 @@ void drawTrianglesVisbuffer(
 	string strKernelStage1 = format("kernel_stage1_drawSmallTriangles_indexbuffer{}{}", strCompressed, strInstanced);
 	string strKernelStage2 = format("kernel_stage2_drawMediumTriangles_indexbuffer{}", strCompressed);
 	string strKernelStage3 = format("kernel_stage3_drawHugeTriangles_indexbuffer{}", strCompressed);
-
+	
 	RasterArgs args;
 	args.meshes                          = (CMesh*)cptr_meshes;
 	args.numMeshes                       = meshes.size(); 
@@ -425,6 +433,25 @@ void CuRast::draw(Scene* scene, vector<View> views){
 			float s = dot(cross(c0, c1), c2);
 			mesh.flipTriangles = s < 0.0f;
 
+			mesh.use_clod = node->mesh->use_clod;
+			if (mesh.use_clod) {
+				auto cluster_count = node->mesh->clusters.size();
+				static CudaVirtualMemory* cvm_clusters = MemoryManager::allocVirtualCuda(cluster_count * sizeof(ClodCluster), "cvm_clusters");
+				cvm_clusters->commit(cluster_count * sizeof(ClodCluster));
+				cuMemcpyHtoDAsync(cvm_clusters->cptr, node->mesh->clusters.data(), cluster_count * sizeof(ClodCluster), 0);
+				mesh.clusters = (ClodCluster*)cvm_clusters->cptr;
+				mesh.cluster_count = cluster_count;
+
+				auto group_count = node->mesh->groups.size();
+				static CudaVirtualMemory* cvm_groups = MemoryManager::allocVirtualCuda(group_count * sizeof(ClodGroup), "cvm_groups");
+				cvm_groups->commit(group_count * sizeof(ClodGroup));
+				cuMemcpyHtoDAsync(cvm_groups->cptr, node->mesh->groups.data(), group_count * sizeof(ClodGroup), 0);
+				mesh.groups = (ClodGroup*)cvm_groups->cptr;
+				mesh.group_count = group_count;
+
+				mesh.clod_indeces = (uint32_t*)node->mesh->cptr_clod_indices;
+			}
+
 			return mesh;
 		};
 
@@ -572,6 +599,14 @@ void CuRast::draw(Scene* scene, vector<View> views){
 				&clearDepth
 			}, numPixels);
 		}
+
+		// TODO: This comes here
+		/*drawClodTrianglesVisbuffer(
+			scene, view, meshes_unique_opaque, meshes_allInstances,
+			cvm_meshes_opaque->cptr,
+			cvm_instances->cptr, cvm_transforms->cptr, cvm_triangleCountPrefixsum->cptr,
+			target, mappings
+		);*/
 
 		drawTrianglesVisbuffer(
 			scene, view, meshes_unique_opaque, meshes_allInstances, 

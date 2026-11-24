@@ -9,6 +9,7 @@
 #include "./kernels/HostDeviceInterface.h"
 #include "CuRastSettings.h"
 #include "morton.h"
+#include "ClusterLoD.h"
 
 using std::string;
 using std::vector;

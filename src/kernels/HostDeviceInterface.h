@@ -196,6 +196,42 @@ struct JpegPipeline{
 	HashMap decodedMcuMap;
 };
 
+struct ClodSphereBounds {
+	vec3 center;
+	float radius;
+
+	float error;
+};
+
+struct ClodCluster {
+	ClodSphereBounds bounds;
+
+	uint32_t indices_size;
+	/// <summary>
+	/// Indices into CUDA buffer. Watch out, invalid access on CPU.
+	/// </summary>
+	uint32_t* indices;
+
+	/// <summary>
+	/// Index into the ClodGroup vector.
+	/// </summary>
+	uint32_t group_index;
+};
+
+struct ClodGroup {
+	ClodSphereBounds bounds;
+	uint8_t level;
+
+	/// <summary>
+	/// Index into the ClodCluster vector. See also <code>clusters_size</code>.
+	/// </summary>
+	uint32_t clusters_index;
+	/// <summary>
+	/// Amount of clusters belonging to this group.
+	/// </summary>
+	uint32_t clusters_size;
+};
+
 struct CMesh{
 	uint32_t numTriangles;
 	uint32_t* indices;
@@ -234,6 +270,36 @@ struct CMesh{
 		uint32_t* colors;
 		uint32_t numPoints;
 	} impostor;
+
+	bool use_clod;
+	ClodCluster* clusters;
+	uint32_t cluster_count;
+	ClodGroup* groups;
+	uint32_t group_count;
+	uint32_t cummulative_group_count; // counts all the clusters before this clodmesh.
+	uint32_t* clod_indeces;
+};
+
+struct ClodTraversalArgs {
+	CMesh* mesh;
+	uint32_t meshes;
+
+	/// <summary>
+	/// Amount of meshes processed (pointing to next to be processed mesh).
+	/// </summary>
+	uint32_t processed_meshes;
+	/// <summary>
+	/// Amount of groups processed (pointing to next to be processed group).
+	/// </summary>
+	uint32_t processed_groups;
+
+	/// <summary>
+	/// List of clusters which should be rendered.
+	/// </summary>
+	uint32_t* active_clusters;
+	uint32_t active_clusters_size;
+
+	RenderTarget target;
 };
 
 // struct InstanceData{
