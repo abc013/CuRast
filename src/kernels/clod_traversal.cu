@@ -28,74 +28,103 @@ using glm::ivec2;
 using glm::i8vec4;
 using glm::vec4;
 
-void check_clod_group(
-	const ClodTraversalArgs args,
-	const CMesh& sh_mesh,
-	int meshIndex,
-	const mat4& worldView,
-	int triangleIndex,
-	int instanceIndex,
-	const ClodGroup& group
-) {
+float computeUniformScale(mat4 transform)
+{
+  return max(max(length(vec3(transform[0])), length(vec3(transform[1]))), length(vec3(transform[2])));
+}
 
+bool testForTraversal(mat4 instanceToEye, float uniformScale, ClodSphereBounds bounds, float errorScale)
+{
+	vec3  boundingSpherePos = bounds.center;
+	float minDistance       = 0.0f; // min distance
+	float sphereDistance    = length(vec3(instanceToEye * vec4(boundingSpherePos, 1.0f)));
+	float errorDistance     = max(minDistance, sphereDistance - bounds.radius * uniformScale);
+	float errorOverDistance = bounds.error * uniformScale / errorDistance;
+
+	// error is over threshold, we are coarse enough
+	float errorOverDistanceThreshold = 1.0f; // TODO: make setting
+	return errorOverDistance > errorOverDistanceThreshold * errorScale;
 }
 
 extern "C" __global__
 void kernel_traverse_clod_groups(ClodTraversalArgs args) {
-	auto grid = cg::this_grid();
 	auto block = cg::this_thread_block();
 
-	// Initialize gridwide state
-	if (grid.thread_rank() == 0) {
+	// TODO: Initialize gridwide state
+	/*if (grid.thread_rank() == 0) {
 		*args.processed_meshes = 0;
 		*args.processed_groups = 0;
 		*args.active_clusters_size = 0;
-	}
+	}*/
 
 	// Initialize block state
-	__shared__ int sh_cummulativeGroupIndex; // Over all meshes
-	__shared__ int sh_groupIndex; // only within the current mesh
-	__shared__ int sh_meshIndex;
 	__shared__ CMesh sh_mesh;
+	__shared__ int* sh_node_queue;
+	__shared__ int sh_node_queue_size;
+	__shared__ int sh_node_queue_next;
 
 	if (block.thread_rank() == 0) {
-		sh_cummulativeGroupIndex = 0;
-		sh_groupIndex = 0;
-		sh_meshIndex = 0;
-		sh_mesh = args.meshes[0];
+		sh_mesh = args.meshes[blockIdx.x];
+
+		sh_node_queue_next = 0;
+		if (sh_mesh.use_clod) {
+			sh_node_queue = new int[sh_mesh.node_count];
+			sh_node_queue_size = sh_mesh.clod_levels;
+			for (int i = 0; i < sh_node_queue_size; i++) {
+				sh_node_queue[i] = i;
+			}
+		}
 	}
 
-	grid.sync();
+	float uniform_scale = computeUniformScale(args.target.view);
+	float error_scale = 1.0f;
 
-	// LOOP THROUGH GROUPS
-	while (true) {
-		// Claim Work
-		block.sync();
-		if (block.thread_rank() == 0) {
-			uint32_t next = atomicAdd(args.processed_groups, 1);
-			sh_cummulativeGroupIndex = next - 1;
-			sh_groupIndex = 0;
+	//__syncthreads();
+	// for now, just let one thread do the work.
+	if (block.thread_rank() != 0)
+		return;
 
-			// Next group is outside of current mesh.
-			// Advance through meshes to the one containing the next group
-			while (sh_blockLocalBatchIndex >= sh_mesh.group_count) {
-				sh_meshIndex++;
+	if (!sh_mesh.use_clod)
+		return;
 
-				if constexpr (INSTANCING == Instancing::NO) {
-					// Treats list of instances as list of meshes
-					if (sh_meshIndex >= args.numInstances) break;
-					sh_blockLocalBatchIndex -= numBatchesInMesh;
-					sh_mesh = args.instances[sh_meshIndex];
-					numBatchesInMesh = (sh_mesh.numTriangles + TRIANGLES_PER_SWEEP - 1) / TRIANGLES_PER_SWEEP;
+	// LOOP THROUGH NODES
+	while (sh_node_queue_next < sh_node_queue_size) {
+		int queue_index = atomicAdd(&sh_node_queue_next, 1);
+		ClodNode node = sh_mesh.clod_nodes[sh_node_queue[queue_index]];
+
+		// Check node bounds against frustum
+		if (testForTraversal(args.target.view, uniform_scale, node.bounds, error_scale)) {
+			// Either node is leaf (so, contains a group), or contains more nodes
+			if (node.group_index >= 0) {
+				ClodGroup& group = sh_mesh.groups[node.group_index];
+				for (int i = 0; i < group.clusters_size; i++) {
+					ClodCluster& cluster = sh_mesh.clusters[group.clusters_index + i];
+
+					// select if there is no finer group
+					bool selected = cluster.group_index < 0;
+					if (!selected) {
+						// check if finer group needs traversal; If it does, we do not select this cluster
+						ClodGroup& finer_group = sh_mesh.groups[cluster.group_index];
+						selected = !testForTraversal(args.target.view, uniform_scale, finer_group.bounds, error_scale);
+					}
+
+					if (selected) {
+						int cluster_index = atomicAdd(args.active_clusters_size, 1);
+						args.active_clusters[cluster_index].mesh = &sh_mesh;
+						args.active_clusters[cluster_index].cluster = &cluster;
+					}
 				}
-				else if constexpr (INSTANCING == Instancing::YES) {
-					if (sh_meshIndex >= args.numMeshes) break;
-					sh_blockLocalBatchIndex -= numBatchesInMesh;
-					sh_mesh = args.meshes[sh_meshIndex];
-					numBatchesInMesh = (sh_mesh.numTriangles + TRIANGLES_PER_SWEEP - 1) / TRIANGLES_PER_SWEEP;
+			} else {
+				// Enqueue all other nodes
+				int queue_size = atomicAdd(&sh_node_queue_size, node.child_count);
+				for (int i = 0; i < node.child_count; i++) {
+					sh_node_queue[queue_size + i] = node.first_child_index + i;
 				}
 			}
 		}
-		block.sync();
+	}
+
+	if (block.thread_rank() == 0) {
+		delete[] sh_node_queue;
 	}
 }

@@ -203,6 +203,21 @@ struct ClodSphereBounds {
 	float error;
 };
 
+struct ClodNode {
+	ClodSphereBounds bounds;
+
+	/// <summary>
+	/// Index into the nodes vector.
+	/// </summary>
+	uint32_t first_child_index;
+	uint32_t child_count;
+
+	/// <summary>
+	/// Index into the ClodGroup vector, if this node is a leaf node.
+	/// </summary>
+	int32_t group_index;
+};
+
 struct ClodCluster {
 	ClodSphereBounds bounds;
 
@@ -215,7 +230,7 @@ struct ClodCluster {
 	/// <summary>
 	/// Index into the ClodGroup vector.
 	/// </summary>
-	uint32_t group_index;
+	int32_t group_index;
 };
 
 struct ClodGroup {
@@ -272,32 +287,34 @@ struct CMesh{
 	} impostor;
 
 	bool use_clod;
+	int clod_levels;
 	ClodCluster* clusters;
-	uint32_t cluster_count;
+	size_t cluster_count;
 	ClodGroup* groups;
-	uint32_t group_count;
+	size_t group_count;
+	ClodNode* clod_nodes;
+	size_t node_count;
 	uint32_t cummulative_group_count; // counts all the clusters before this clodmesh.
 	uint32_t* clod_indeces;
 };
 
-struct ClodTraversalArgs {
+struct ClodTraversalResult {
 	CMesh* mesh;
-	uint32_t meshes;
+	ClodCluster* cluster;
+};
 
-	/// <summary>
-	/// Amount of meshes processed (pointing to next to be processed mesh).
-	/// </summary>
+struct ClodTraversalArgs {
+	CMesh* meshes;
+	size_t mesh_count;
+
 	uint32_t processed_meshes;
-	/// <summary>
-	/// Amount of groups processed (pointing to next to be processed group).
-	/// </summary>
 	uint32_t processed_groups;
 
 	/// <summary>
 	/// List of clusters which should be rendered.
 	/// </summary>
-	uint32_t* active_clusters;
-	uint32_t active_clusters_size;
+	ClodTraversalResult* active_clusters;
+	uint32_t* active_clusters_size;
 
 	RenderTarget target;
 };
@@ -385,6 +402,23 @@ enum class Instancing{NO, YES};
 
 
 struct RasterArgs{
+	CMesh* meshes;
+	uint32_t numMeshes;
+	CMesh* instances;
+	uint32_t numInstances;
+	mat4* transforms;
+	uint32_t* numProcessedBatches;
+	uint32_t* numProcessedBatches_nontrivial;
+	HugeTriangle* hugeTriangles;
+	uint32_t* hugeTrianglesCounter;
+	uint32_t* numProcessedHugeTriangles;
+	uint32_t* nontrivialTrianglesCounter;
+	uint64_t* nontrivialTrianglesList;
+	RenderTarget target;
+	DeviceState* state;
+};
+
+struct ClodRasterArgs{
 	CMesh* meshes;
 	uint32_t numMeshes;
 	CMesh* instances;

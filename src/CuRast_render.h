@@ -133,14 +133,6 @@ void drawPoints(Scene* scene, View view, RenderTarget& target){
 	
 }
 
-void drawClodTrianglesVisbuffer(
-	Scene* scene, View view, vector<Mesh>& meshes, CUdeviceptr cptr_meshes,
-	CUdeviceptr cptr_instances, CUdeviceptr cptr_transforms, CUdeviceptr cptr_triangleCountPrefixsum,
-	RenderTarget& target, MappedTextures& mappings
-) {
-
-}
-
 void drawTrianglesVisbuffer(
 	Scene* scene, View view, vector<CMesh>& meshes, 
 	vector<CMesh>& instances, CUdeviceptr cptr_meshes,
@@ -150,6 +142,34 @@ void drawTrianglesVisbuffer(
 	auto editor = CuRast::instance;
 
 	if(meshes.size() == 0) return;
+
+	static CUdeviceptr cptr_active_clusters              = MemoryManager::alloc(1000000 * sizeof(ClodTraversalResult), "clodargs.active_clusters");
+	static CUdeviceptr cptr_active_clusters_size         = MemoryManager::alloc(sizeof(uint32_t), "clodargs.active_clusters_size");
+	// Reset counter to 0
+	CURuntime::assertCudaSuccess(cuMemsetD32Async(cptr_active_clusters_size, 0, 1, 0));
+
+	static CudaModularProgram* traversal_prog = new CudaModularProgram({
+		.modules = {"./src/kernels/clod_traversal.cu",}
+	});
+
+	ClodTraversalArgs clodargs;
+	clodargs.meshes = (CMesh*)cptr_meshes;
+	clodargs.mesh_count = meshes.size();
+	clodargs.active_clusters = (ClodTraversalResult*)cptr_active_clusters;
+	clodargs.active_clusters_size = (uint32_t*)cptr_active_clusters_size;
+	clodargs.processed_groups = 0; // TODO
+	clodargs.processed_meshes = 0; // TODO
+	clodargs.target = target;
+
+	string strTraversal = "kernel_traverse_clod_groups";
+	traversal_prog->launch(strTraversal, vector<void*>{&clodargs}, {.gridsize = static_cast<uint32_t>(meshes.size()), .blocksize = 1});
+
+	uint32_t active_clusters_size = 0;
+
+	CUresult result = cuMemcpyDtoH(&active_clusters_size, cptr_active_clusters_size, sizeof(active_clusters_size));
+	CURuntime::assertCudaSuccess(result);
+
+	std::cout << "traversal with " << active_clusters_size << " active clusters" << std::endl;
 
 	static CUdeviceptr cptr_numProcessedBatches             = MemoryManager::alloc(4, "cptr_numProcessedBatches");
 	static CUdeviceptr cptr_numProcessedBatches_nontrivial  = MemoryManager::alloc(4, "cptr_numProcessedBatches_nontrivial");
@@ -368,7 +388,8 @@ void CuRast::draw(Scene* scene, vector<View> views){
 	for(int64_t i = 0; i < nodes.size(); i++){
 		SNTriangles* node = nodes[i];
 
-		numTotalTriangles += node->mesh->numTriangles;
+		// do not render any triangles when clod is enabled, as these will be rendered separately.
+		numTotalTriangles += node->mesh->use_clod ? 0 : node->mesh->numTriangles;
 		numTotalNodes++;
 
 		if(!node->visible) continue;
@@ -435,19 +456,14 @@ void CuRast::draw(Scene* scene, vector<View> views){
 
 			mesh.use_clod = node->mesh->use_clod;
 			if (mesh.use_clod) {
-				auto cluster_count = node->mesh->clusters.size();
-				static CudaVirtualMemory* cvm_clusters = MemoryManager::allocVirtualCuda(cluster_count * sizeof(ClodCluster), "cvm_clusters");
-				cvm_clusters->commit(cluster_count * sizeof(ClodCluster));
-				cuMemcpyHtoDAsync(cvm_clusters->cptr, node->mesh->clusters.data(), cluster_count * sizeof(ClodCluster), 0);
-				mesh.clusters = (ClodCluster*)cvm_clusters->cptr;
-				mesh.cluster_count = cluster_count;
+				mesh.clod_levels = node->mesh->clod_levels;
 
-				auto group_count = node->mesh->groups.size();
-				static CudaVirtualMemory* cvm_groups = MemoryManager::allocVirtualCuda(group_count * sizeof(ClodGroup), "cvm_groups");
-				cvm_groups->commit(group_count * sizeof(ClodGroup));
-				cuMemcpyHtoDAsync(cvm_groups->cptr, node->mesh->groups.data(), group_count * sizeof(ClodGroup), 0);
-				mesh.groups = (ClodGroup*)cvm_groups->cptr;
-				mesh.group_count = group_count;
+				mesh.clusters = (ClodCluster*)node->mesh->clod_clusters;
+				mesh.cluster_count = node->mesh->clod_cluster_count;
+				mesh.groups = (ClodGroup*)node->mesh->clod_groups;
+				mesh.group_count = node->mesh->clod_group_count;
+				mesh.clod_nodes = (ClodNode*)node->mesh->clod_nodes;
+				mesh.node_count = node->mesh->clod_node_count;
 
 				mesh.clod_indeces = (uint32_t*)node->mesh->cptr_clod_indices;
 			}
@@ -599,14 +615,6 @@ void CuRast::draw(Scene* scene, vector<View> views){
 				&clearDepth
 			}, numPixels);
 		}
-
-		// TODO: This comes here
-		/*drawClodTrianglesVisbuffer(
-			scene, view, meshes_unique_opaque, meshes_allInstances,
-			cvm_meshes_opaque->cptr,
-			cvm_instances->cptr, cvm_transforms->cptr, cvm_triangleCountPrefixsum->cptr,
-			target, mappings
-		);*/
 
 		drawTrianglesVisbuffer(
 			scene, view, meshes_unique_opaque, meshes_allInstances, 
