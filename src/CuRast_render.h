@@ -466,6 +466,8 @@ void CuRast::draw(Scene* scene, vector<View> views){
 				mesh.node_count = node->mesh->clod_node_count;
 
 				mesh.clod_indeces = (uint32_t*)node->mesh->cptr_clod_indices;
+				mesh.clod_visible_cluster_indeces = (uint32_t*)node->mesh->cptr_visible_cluster_indices;
+				mesh.clod_visible_clusters = 0;
 			}
 
 			return mesh;
@@ -500,7 +502,11 @@ void CuRast::draw(Scene* scene, vector<View> views){
 			cmesh.instances.offset = i;
 
 			triangleCountPrefixsum[i] = sum;
-			sum += cmesh.numTriangles;
+			if (cmesh.use_clod) {
+				sum += cmesh.cluster_count * CLUSTER_SIZE;
+			} else {
+				sum += cmesh.numTriangles;
+			}
 
 			// Encountered a new unique mesh
 			if(uniqueMesh == nullptr || uniqueMesh->address != cmesh.address || CuRastSettings::disableInstancing){

@@ -33,5 +33,6 @@ struct Mesh{
 	size_t clod_cluster_count;
 	CUdeviceptr clod_nodes;
 	size_t clod_node_count;
-	CUdeviceptr cptr_clod_indices = 0;
+	CUdeviceptr cptr_clod_indices;
+	CUdeviceptr cptr_visible_cluster_indices;
 };

@@ -7,6 +7,8 @@
 struct ClusterLodContext {
 	Mesh* mesh;
 	unsigned int* groupIndeces = nullptr;
+	/// @brief Watch out: This GPU pointer is still empty, but will be filled with the indeces from groupIndeces.
+	CUdeviceptr cptr_groupIndeces = 0;
 	size_t groupIndecesCount = 0;
 
 	vector<ClodGroup> clod_groups;
@@ -48,9 +50,6 @@ int clodGroupOutput(void* output_context, clodGroup group, const clodCluster* cl
 	for (int cluster_index = 0; cluster_index < cluster_count; cluster_index++) {
 		auto cluster = clusters[cluster_index];
 
-		// Copy indeces right away into CUDA indeces buffer
-		memcpy(context->groupIndeces + context->groupIndecesCount, cluster.indices, cluster.index_count * sizeof(unsigned int));
-		context->groupIndecesCount = context->groupIndecesCount + cluster.index_count;
 
 		ClodCluster cCluster = {};
 		cCluster.bounds = {};
@@ -58,10 +57,13 @@ int clodGroupOutput(void* output_context, clodGroup group, const clodCluster* cl
 		cCluster.bounds.radius = cluster.bounds.radius;
 		cCluster.bounds.error = cluster.bounds.error;
 		cCluster.group_index = cluster.refined;
-		// TODO: Watch out, this is still on the CPU and does will break on GPU!
-		cCluster.indices = context->groupIndeces + context->groupIndecesCount;
+		// Copy indeces right away into CPU buffer, but point into GPU array already.
+		memcpy(context->groupIndeces + context->groupIndecesCount, cluster.indices, cluster.index_count * sizeof(unsigned int));
+		cCluster.indices = (uint32_t*)(context->cptr_groupIndeces) + context->groupIndecesCount;
 		cCluster.indices_size = cluster.index_count;
 		context->clod_clusters.push_back(cCluster);
+
+		context->groupIndecesCount = context->groupIndecesCount + cluster.index_count;
 	}
 
 	return context->clod_groups.size() - 1;
@@ -74,7 +76,9 @@ Mesh ClusterLodMeshFactory::createClusterLod(Mesh& mesh) {
 		return {};
 	}
 
-	const clodConfig& config = clodDefaultConfig(256);
+	const clodConfig& config = clodDefaultConfig(CLUSTER_SIZE);
+
+	CudaVirtualMemory* memory = MemoryManager::allocVirtualCuda(40'000'000'000, "glb memory");
 
 	mesh.use_clod = true;
 
@@ -101,6 +105,7 @@ Mesh ClusterLodMeshFactory::createClusterLod(Mesh& mesh) {
 	// Use double the amount of indeces, as this is the max cap of the lod build
 	context->groupIndeces = reinterpret_cast<unsigned int*>(malloc(index_size * sizeof(unsigned int) * 2));
 	context->groupIndecesCount = 0;
+	context->cptr_groupIndeces = memory->cptr;
 
 	clodBuild(config, clodmesh, context, clodGroupOutput);
 
@@ -123,30 +128,33 @@ Mesh ClusterLodMeshFactory::createClusterLod(Mesh& mesh) {
 		cNode.child_count = nodes[i].child_count;
 		context->clod_nodes.push_back(cNode);
 	}
-
-	CudaVirtualMemory* memory = MemoryManager::allocVirtualCuda(40'000'000'000, "glb memory");
+	
 	memory->commit(context->groupIndecesCount * sizeof(unsigned int));
 	memory->memcopyHtoD(0, context->groupIndeces, context->groupIndecesCount * sizeof(unsigned int));
 
 	auto cluster_count = context->clod_clusters.size();
-	CudaVirtualMemory* cvm_clusters = MemoryManager::allocVirtualCuda(cluster_count * sizeof(ClodCluster), "cvm_clusters");
+	CudaVirtualMemory* cvm_clusters = MemoryManager::allocVirtualCuda(cluster_count * sizeof(ClodCluster), "clusters");
 	cvm_clusters->commit(cluster_count * sizeof(ClodCluster));
 	cuMemcpyHtoDAsync(cvm_clusters->cptr, context->clod_clusters.data(), cluster_count * sizeof(ClodCluster), 0);
 	mesh.clod_clusters = cvm_clusters->cptr;
 	mesh.clod_cluster_count = cluster_count;
 
 	auto group_count = context->clod_groups.size();
-	CudaVirtualMemory* cvm_groups = MemoryManager::allocVirtualCuda(group_count * sizeof(ClodGroup), "cvm_groups");
+	CudaVirtualMemory* cvm_groups = MemoryManager::allocVirtualCuda(group_count * sizeof(ClodGroup), "groups");
 	cvm_groups->commit(group_count * sizeof(ClodGroup));
 	cuMemcpyHtoDAsync(cvm_groups->cptr, context->clod_groups.data(), group_count * sizeof(ClodGroup), 0);
 	mesh.clod_groups = cvm_groups->cptr;
 	mesh.clod_group_count = group_count;
 
-	CudaVirtualMemory* cvm_nodes = MemoryManager::allocVirtualCuda(node_count * sizeof(ClodNode), "cvm_nodes");
+	CudaVirtualMemory* cvm_nodes = MemoryManager::allocVirtualCuda(node_count * sizeof(ClodNode), "nodes");
 	cvm_nodes->commit(node_count * sizeof(ClodNode));
 	cuMemcpyHtoDAsync(cvm_nodes->cptr, context->clod_nodes.data(), node_count * sizeof(ClodNode), 0);
 	mesh.clod_nodes = cvm_nodes->cptr;
 	mesh.clod_node_count = node_count;
+
+	// Todo: we only need to alloc as much as we need for LOD0.
+	CUdeviceptr visible_cluster_indices_ptr = MemoryManager::alloc(cluster_count * sizeof(uint32_t), "visible_cluster_indices");
+	mesh.cptr_visible_cluster_indices = visible_cluster_indices_ptr;
 
 	mesh.cptr_clod_indices = memory->cptr;
 	// Remove if you don't wanna debug see this

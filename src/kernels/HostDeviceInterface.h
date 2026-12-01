@@ -25,6 +25,8 @@
 	#include "./jpeg/HashMap.cuh"
 #endif
 
+#define CLUSTER_SIZE 256
+
 
  using glm::vec2;
  using glm::vec3;
@@ -296,6 +298,13 @@ struct CMesh{
 	size_t node_count;
 	uint32_t cummulative_group_count; // counts all the clusters before this clodmesh.
 	uint32_t* clod_indeces;
+
+	/// <summary>
+	/// List of clusters which should be rendered.
+	/// TODO: should be per-instance
+	/// </summary>
+	uint32_t* clod_visible_cluster_indeces;
+	size_t clod_visible_clusters;
 };
 
 struct ClodTraversalResult {

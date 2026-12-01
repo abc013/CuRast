@@ -110,8 +110,11 @@ void kernel_traverse_clod_groups(ClodTraversalArgs args) {
 
 					if (selected) {
 						int cluster_index = atomicAdd(args.active_clusters_size, 1);
-						args.active_clusters[cluster_index].mesh = &sh_mesh;
+						// TODO: make more beautiful, this is a bit hacky to get the proper pointers
+						args.active_clusters[cluster_index].mesh = &args.meshes[blockIdx.x];
 						args.active_clusters[cluster_index].cluster = &cluster;
+						int cluster_index_in_mesh = atomicAdd(&args.meshes[blockIdx.x].clod_visible_clusters, 1);
+						sh_mesh.clod_visible_cluster_indeces[cluster_index_in_mesh] = group.clusters_index + i;
 					}
 				}
 			} else {

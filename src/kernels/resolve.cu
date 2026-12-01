@@ -726,13 +726,14 @@ void kernel_resolve_visbuffer_to_colorbuffer2D(
 	if(!isinf(depth)){
 		CMesh mesh = meshes[meshIndex];
 		uint32_t triangleIndex = totalTriangleIndex - mesh.cummulativeTriangleCount;
+		uint32_t numTriangles = mesh.use_clod ? mesh.cluster_count * CLUSTER_SIZE : mesh.numTriangles;
 
 		if(x == mouseX && y == mouseY){
 			state->hovered_meshId = mesh.id;
 			state->hovered_triangleIndex = triangleIndex;
 		}
 
-		triangleIndex = min(triangleIndex, mesh.numTriangles - 1);
+		triangleIndex = min(triangleIndex, numTriangles - 1);
 
 		if(!mesh.isLoaded){
 			color = 0xffff00ff;
@@ -742,7 +743,15 @@ void kernel_resolve_visbuffer_to_colorbuffer2D(
 		// resolve indices first
 		uint32_t i0, i1, i2;
 		if(!mesh.compressed){
-			if(mesh.indices){
+			if(mesh.use_clod){
+				uint32_t cluster_index = min(triangleIndex / CLUSTER_SIZE, (uint32_t)(mesh.cluster_count - 1));
+				uint32_t local_triangle_index = triangleIndex - cluster_index * CLUSTER_SIZE;
+				ClodCluster cluster = mesh.clusters[cluster_index];
+				i0 = cluster.indices[3 * local_triangle_index + 0];
+				i1 = cluster.indices[3 * local_triangle_index + 1];
+				i2 = cluster.indices[3 * local_triangle_index + 2];
+			}
+			else if(mesh.indices){
 				i0 = mesh.indices[3 * triangleIndex + 0];
 				i1 = mesh.indices[3 * triangleIndex + 1];
 				i2 = mesh.indices[3 * triangleIndex + 2];
@@ -1080,7 +1089,7 @@ void kernel_resolve_visbuffer_to_colorbuffer2D(
 
 				// Check if neighbor's total triangle index is within this pixel's mesh
 				if(neighbor_totalTriangleIndex < mesh.cummulativeTriangleCount) isInside = false;
-				if(neighbor_totalTriangleIndex >= mesh.cummulativeTriangleCount + mesh.numTriangles) isInside = false;
+				if(neighbor_totalTriangleIndex >= mesh.cummulativeTriangleCount + numTriangles) isInside = false;
 			}
 
 			if(!isInside){

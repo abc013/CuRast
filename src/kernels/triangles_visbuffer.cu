@@ -35,6 +35,15 @@ constexpr bool ENABLE_FRAGCOUNTING = false;
 // Branching at runtime may increase rendering duration by a couple of percent.
 template<IndexFetch INDEXING, Compression COMPRESSION>
 vec4 getVertex(const CMesh& mesh, uint32_t vertexIndex){
+	if (mesh.use_clod) {
+		size_t cluster_index = vertexIndex / (CLUSTER_SIZE * 3);
+		ClodCluster& cluster = mesh.clusters[cluster_index];
+		uint32_t local_index = vertexIndex - cluster_index * (CLUSTER_SIZE * 3);
+		uint32_t resolvedIndex = cluster.indices[local_index];
+
+		vec4 pos = vec4(mesh.positions[resolvedIndex], 1.0f);
+		return pos;
+	}
 
 	if constexpr(INDEXING == IndexFetch::INDEXBUFFER && COMPRESSION == Compression::UNCOMPRESSED){
 
@@ -93,8 +102,9 @@ void rasterize(
 	vec4 b_object,
 	vec4 c_object
 ){
+	uint32_t numTriangles = sh_mesh.use_clod ? sh_mesh.cluster_count * CLUSTER_SIZE : sh_mesh.numTriangles;
 
-	if(triangleIndex >= sh_mesh.numTriangles) return;
+	if(triangleIndex >= numTriangles) return;
 
 	// if(sh_mesh.numTriangles > 7) return;
 	// if(triangleIndex != 3) return;
@@ -288,7 +298,7 @@ void rasterize(
 						// float depth = 1.0f / inv_depth; 
 
 						uint64_t pixel = pack_pixel(depth, 
-							sh_mesh.cummulativeTriangleCount + triangleIndex + instanceIndex * sh_mesh.numTriangles
+							sh_mesh.cummulativeTriangleCount + triangleIndex + instanceIndex * numTriangles
 						);
 						atomicMin(&args.target.framebuffer[pixelID], pixel);
 						if constexpr (ENABLE_FRAGCOUNTING){
@@ -311,6 +321,13 @@ void rasterize(
 	}
 }
 
+inline int batchesInMesh(const CMesh& mesh){
+	if(mesh.use_clod){
+		return mesh.clod_visible_clusters;
+	}else{
+		return (mesh.numTriangles + TRIANGLES_PER_SWEEP - 1) / TRIANGLES_PER_SWEEP;
+	}
+}
 
 template<IndexFetch INDEXING, Compression COMPRESSION, Instancing INSTANCING>
 void stage1_drawSmallTriangles(RasterArgs& args){
@@ -357,7 +374,7 @@ void stage1_drawSmallTriangles(RasterArgs& args){
 			
 			// Next batch is outside of current mesh.
 			// Advance through meshes to the one containing the next batch
-			int numBatchesInMesh = (sh_mesh.numTriangles + TRIANGLES_PER_SWEEP - 1) / TRIANGLES_PER_SWEEP;
+			int numBatchesInMesh = batchesInMesh(sh_mesh);
 			while (sh_blockLocalBatchIndex >= numBatchesInMesh){
 				sh_meshIndex++;
 
@@ -366,12 +383,12 @@ void stage1_drawSmallTriangles(RasterArgs& args){
 					if (sh_meshIndex >= args.numInstances) break;
 					sh_blockLocalBatchIndex -= numBatchesInMesh;
 					sh_mesh = args.instances[sh_meshIndex];
-					numBatchesInMesh = (sh_mesh.numTriangles + TRIANGLES_PER_SWEEP - 1) / TRIANGLES_PER_SWEEP;
+					numBatchesInMesh = batchesInMesh(sh_mesh);
 				}else if constexpr (INSTANCING == Instancing::YES){
 					if (sh_meshIndex >= args.numMeshes) break;
 					sh_blockLocalBatchIndex -= numBatchesInMesh;
 					sh_mesh = args.meshes[sh_meshIndex];
-					numBatchesInMesh = (sh_mesh.numTriangles + TRIANGLES_PER_SWEEP - 1) / TRIANGLES_PER_SWEEP;
+					numBatchesInMesh = batchesInMesh(sh_mesh);
 				}
 			}
 		}
@@ -385,10 +402,20 @@ void stage1_drawSmallTriangles(RasterArgs& args){
 			if (sh_meshIndex >= args.numMeshes) return;
 		}
 
-		uint32_t firstTriangleInBatch = sh_blockLocalBatchIndex * TRIANGLES_PER_SWEEP;
-		int triangleIndex = firstTriangleInBatch + block.thread_rank();
+		int triangleIndex;
+		if (sh_mesh.use_clod) {
+			triangleIndex = sh_mesh.clod_visible_cluster_indeces[sh_blockLocalBatchIndex] * CLUSTER_SIZE + block.thread_rank();
 
-		if(triangleIndex >= sh_mesh.numTriangles) continue;
+			size_t cluster_index = triangleIndex / CLUSTER_SIZE;
+			ClodCluster& cluster = sh_mesh.clusters[cluster_index];
+			uint32_t local_index = triangleIndex - cluster_index * CLUSTER_SIZE;
+			if (local_index >= cluster.indices_size) continue;
+		} else {
+			uint32_t firstTriangleInBatch = sh_blockLocalBatchIndex * TRIANGLES_PER_SWEEP;
+			int triangleIndex = firstTriangleInBatch + block.thread_rank();
+
+			if (triangleIndex >= sh_mesh.numTriangles) continue;
+		}
 
 		vec4 a_object = getVertex<INDEXING, COMPRESSION>(sh_mesh, 3 * triangleIndex + 0);
 		vec4 b_object = getVertex<INDEXING, COMPRESSION>(sh_mesh, 3 * triangleIndex + 1);
