@@ -76,7 +76,8 @@ void kernel_traverse_clod_groups(ClodTraversalArgs args) {
 		}
 	}
 
-	float uniform_scale = computeUniformScale(args.target.view);
+	mat4 view = args.target.view * sh_mesh.world;
+	float uniform_scale = computeUniformScale(view);
 	float error_scale = 1.0f;
 
 	//__syncthreads();
@@ -93,7 +94,7 @@ void kernel_traverse_clod_groups(ClodTraversalArgs args) {
 		ClodNode node = sh_mesh.clod_nodes[sh_node_queue[queue_index]];
 
 		// Check node bounds against frustum
-		if (testForTraversal(args.target.view, uniform_scale, node.bounds, error_scale)) {
+		if (testForTraversal(view, uniform_scale, node.bounds, error_scale)) {
 			// Either node is leaf (so, contains a group), or contains more nodes
 			if (node.group_index >= 0) {
 				ClodGroup& group = sh_mesh.groups[node.group_index];
@@ -105,7 +106,7 @@ void kernel_traverse_clod_groups(ClodTraversalArgs args) {
 					if (!selected) {
 						// check if finer group needs traversal; If it does, we do not select this cluster
 						ClodGroup& finer_group = sh_mesh.groups[cluster.group_index];
-						selected = !testForTraversal(args.target.view, uniform_scale, finer_group.bounds, error_scale);
+						selected = !testForTraversal(view, uniform_scale, finer_group.bounds, error_scale);
 					}
 
 					if (selected) {
