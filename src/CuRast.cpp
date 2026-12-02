@@ -68,6 +68,7 @@ void CuRast::inputHandling(){
 	target.height = VKRenderer::height;
 	target.view = mat4(VKRenderer::camera->view); // * scene.transform;
 	target.proj = VKRenderer::camera->proj;
+	target.fovy = VKRenderer::camera->fovy;
 
 	bool isCtrlDown        = Runtime::keyStates[341] != 0;
 	bool isAltDown         = Runtime::keyStates[342] != 0;

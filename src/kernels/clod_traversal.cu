@@ -33,17 +33,16 @@ float computeUniformScale(mat4 transform)
   return max(max(length(vec3(transform[0])), length(vec3(transform[1]))), length(vec3(transform[2])));
 }
 
-bool testForTraversal(mat4 instanceToEye, float uniformScale, ClodSphereBounds bounds, float errorScale)
+bool testForTraversal(ClodTraversalArgs& args, mat4 instanceToEye, float uniformScale, ClodSphereBounds bounds, float errorScale)
 {
 	vec3  boundingSpherePos = bounds.center;
-	float minDistance       = 0.0f; // min distance
+	float minDistance       = 0.01f; // near plane distance
 	float sphereDistance    = length(vec3(instanceToEye * vec4(boundingSpherePos, 1.0f)));
 	float errorDistance     = max(minDistance, sphereDistance - bounds.radius * uniformScale);
 	float errorOverDistance = bounds.error * uniformScale / errorDistance;
 
 	// error is over threshold, we are coarse enough
-	float errorOverDistanceThreshold = 1.0f; // TODO: make setting
-	return errorOverDistance > errorOverDistanceThreshold * errorScale;
+	return errorOverDistance > args.errorOverDistanceThreshold * errorScale;
 }
 
 extern "C" __global__
@@ -94,7 +93,7 @@ void kernel_traverse_clod_groups(ClodTraversalArgs args) {
 		ClodNode node = sh_mesh.clod_nodes[sh_node_queue[queue_index]];
 
 		// Check node bounds against frustum
-		if (testForTraversal(view, uniform_scale, node.bounds, error_scale)) {
+		if (testForTraversal(args, view, uniform_scale, node.bounds, error_scale)) {
 			// Either node is leaf (so, contains a group), or contains more nodes
 			if (node.group_index >= 0) {
 				ClodGroup& group = sh_mesh.groups[node.group_index];
@@ -106,7 +105,7 @@ void kernel_traverse_clod_groups(ClodTraversalArgs args) {
 					if (!selected) {
 						// check if finer group needs traversal; If it does, we do not select this cluster
 						ClodGroup& finer_group = sh_mesh.groups[cluster.group_index];
-						selected = !testForTraversal(view, uniform_scale, finer_group.bounds, error_scale);
+						selected = !testForTraversal(args, view, uniform_scale, finer_group.bounds, error_scale);
 					}
 
 					if (selected) {

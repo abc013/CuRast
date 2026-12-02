@@ -141,7 +141,7 @@ struct RenderTarget{
 	mat4 viewI;
 	mat4 proj;
 	vec3 cameraPos;
-	float f;
+	float fovy;
 	float aspect;
 	bool debug;
 };
@@ -318,6 +318,7 @@ struct ClodTraversalArgs {
 
 	uint32_t processed_meshes;
 	uint32_t processed_groups;
+	float errorOverDistanceThreshold;
 
 	/// <summary>
 	/// List of clusters which should be rendered.

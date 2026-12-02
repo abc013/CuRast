@@ -133,6 +133,16 @@ void drawPoints(Scene* scene, View view, RenderTarget& target){
 	
 }
 
+// From https://github.com/nvpro-samples/vk_lod_clusters/blob/main/src/renderer.cpp#L599
+float makeerrorterm(RenderTarget& target)
+{
+  float errorSizeInPixels = 1.0f; // TODO: make this configurable
+
+  // we used to omit the 2.0 in favor of a more conservative error (radius vs diameter),
+  // but the industry standard seems to treat as diameter.
+  return (2.0f * tanf(target.fovy * 0.5f) * errorSizeInPixels / target.height);
+}
+
 void drawTrianglesVisbuffer(
 	Scene* scene, View view, vector<CMesh>& meshes, 
 	vector<CMesh>& instances, CUdeviceptr cptr_meshes,
@@ -159,6 +169,7 @@ void drawTrianglesVisbuffer(
 	clodargs.active_clusters_size = (uint32_t*)cptr_active_clusters_size;
 	clodargs.processed_groups = 0; // TODO
 	clodargs.processed_meshes = 0; // TODO
+	clodargs.errorOverDistanceThreshold = makeerrorterm(target);
 	clodargs.target = target;
 
 	string strTraversal = "kernel_traverse_clod_groups";
