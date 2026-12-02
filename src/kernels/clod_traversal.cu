@@ -77,7 +77,7 @@ void kernel_traverse_clod_groups(ClodTraversalArgs args) {
 
 	mat4 view = args.target.view * sh_mesh.world;
 	float uniform_scale = computeUniformScale(view);
-	float error_scale = 1.0f;
+	float error_scale = args.errorScale;
 
 	//__syncthreads();
 	// for now, just let one thread do the work.

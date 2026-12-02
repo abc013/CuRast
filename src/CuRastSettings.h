@@ -25,6 +25,8 @@ struct CuRastSettings{
 	static inline bool enableDiffuseLighting = false;
 	static inline bool enableTranslucency = false;
 	static inline bool disableInstancing = false;
+	static inline bool disableClod = false;
+	static inline float clodErrorScale = 1.0f;
 	static inline bool enableObjectPicking = false;
 	static inline shared_ptr<string> requestScreenshot = nullptr; // Set to path of screenshot, or empty string for auto path
 	static inline vec4 background = {1.0f, 1.0f, 1.0f, 1.0f};

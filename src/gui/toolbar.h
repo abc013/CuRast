@@ -173,6 +173,11 @@ void CuRast::makeToolbar(){
 				// if(ImGui::Button(strMeasure.c_str())){
 				// 	CuRastSettings::measurementCountdown = 60;
 				// }
+				
+				ImGui::Checkbox("Disable CLOD generation", &CuRastSettings::disableClod);
+				ImGui::SameLine();
+				ImGui::SetNextItemWidth(200.0f);
+				ImGui::SliderFloat("CLOD Error Scale", &CuRastSettings::clodErrorScale, 0.01f, 100.0f);
 
 
 				endSection();

@@ -319,6 +319,7 @@ struct ClodTraversalArgs {
 	uint32_t processed_meshes;
 	uint32_t processed_groups;
 	float errorOverDistanceThreshold;
+	float errorScale;
 
 	/// <summary>
 	/// List of clusters which should be rendered.

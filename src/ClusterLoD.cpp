@@ -3,6 +3,7 @@
 #define CLUSTERLOD_IMPLEMENTATION
 #include <meshoptimizer.h>
 #include <meshoptimizer/demo/clusterlod.h>
+#include "CuRastSettings.h"
 
 struct ClusterLodContext {
 	Mesh* mesh;
@@ -70,6 +71,11 @@ int clodGroupOutput(void* output_context, clodGroup group, const clodCluster* cl
 }
 
 Mesh ClusterLodMeshFactory::createClusterLod(Mesh& mesh) {
+	if (CuRastSettings::disableClod) {
+		std::cout << "CLOD generation is disabled." << std::endl;
+		return mesh;
+	}
+
 	if (mesh.compressed)
 	{
 		std::cout << "It is not supported yet to generate Clods from compressed data." << std::endl;
