@@ -393,8 +393,6 @@ void update(){
 
 int main(int argc, char** argv){
 
-	Benchmarking::datasetPath = "./";
-
 	for(int i = 1; i < argc - 1; i++){
 		if(string(argv[i]) == "-b"){
 			Benchmarking::datasetPath = argv[i + 1];

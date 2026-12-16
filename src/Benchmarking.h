@@ -38,7 +38,7 @@ struct Benchmarking{
 		function<bool(shared_ptr<SceneNode>)> filter = [](shared_ptr<SceneNode>){return true;};
 	};
 
-	static inline string datasetPath = "";
+	static inline string datasetPath = ".";
 	static inline Scenario* request_scenario = nullptr;
 	static inline Scenario* active_scenario = nullptr;
 	static inline View active_view;
