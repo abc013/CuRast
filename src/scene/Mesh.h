@@ -25,7 +25,7 @@ struct Mesh{
 	VulkanCudaSharedMemory vkc_uv;
 	VulkanCudaSharedMemory vkc_indices;
 
-	bool use_clod;
+	bool use_clod = false;
 	int clod_levels = 0;
 	CUdeviceptr clod_groups;
 	size_t clod_group_count;
