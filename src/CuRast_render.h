@@ -133,12 +133,10 @@ void drawPoints(Scene* scene, View view, RenderTarget& target){
 	
 }
 
-// From https://github.com/nvpro-samples/vk_lod_clusters/blob/main/src/renderer.cpp#L599
+// Taken from clusterlod clodBounds description
 float makeerrorterm(RenderTarget& target)
 {
-  // we used to omit the 2.0 in favor of a more conservative error (radius vs diameter),
-  // but the industry standard seems to treat as diameter.
-  return (2.0f * tanf(target.fovy * 0.5f) / target.height);
+	return 2.0f / (abs(target.proj[1][1]) * target.height);
 }
 
 void drawTrianglesVisbuffer(
@@ -359,8 +357,6 @@ void CuRast::draw(Scene* scene, vector<View> views){
 	target.viewI = viewI;
 	target.proj = view.proj;
 	target.cameraPos = cameraPos;
-
-	
 
 	// Since processing thousands of nodes can become expensive on CPU side:
 	// - Use a persistent std::vector that keeps the capacity over multiple frames

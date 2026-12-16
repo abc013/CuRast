@@ -409,7 +409,7 @@ void stage1_drawSmallTriangles(RasterArgs& args){
 			size_t cluster_index = triangleIndex / CLUSTER_SIZE;
 			ClodCluster& cluster = sh_mesh.clusters[cluster_index];
 			uint32_t local_index = triangleIndex - cluster_index * CLUSTER_SIZE;
-			if (local_index >= cluster.indices_size) continue;
+			if (local_index >= cluster.indices_size / 3) continue;
 		} else {
 			uint32_t firstTriangleInBatch = sh_blockLocalBatchIndex * TRIANGLES_PER_SWEEP;
 			int triangleIndex = firstTriangleInBatch + block.thread_rank();
