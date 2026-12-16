@@ -82,7 +82,9 @@ Mesh ClusterLodMeshFactory::createClusterLod(Mesh& mesh) {
 		return {};
 	}
 
-	const clodConfig& config = clodDefaultConfig(CLUSTER_SIZE);
+	clodConfig config = clodDefaultConfig(CLUSTER_SIZE);
+	config.simplify_fallback_sloppy = false;
+	config.simplify_fallback_permissive = false;
 
 	CudaVirtualMemory* memory = MemoryManager::allocVirtualCuda(40'000'000'000, "glb memory");
 
@@ -104,7 +106,68 @@ Mesh ClusterLodMeshFactory::createClusterLod(Mesh& mesh) {
 	CURuntime::assertCudaSuccess(result);
 	clodmesh.indices = indices;
 
-	clodmesh.attribute_count = 0;
+	// Normal (X;Y;Z), COLOR (R;G;B;A) and UV (U;V);
+	bool hasNormal = mesh.cptr_normal != 0;
+	bool hasColor = mesh.cptr_color != 0;
+	bool hasUV = mesh.cptr_uv != 0;
+	clodmesh.attribute_count += hasNormal ? 3 : 0;
+	clodmesh.vertex_attributes_stride = hasNormal ? sizeof(glm::vec3) : 0;
+	clodmesh.attribute_count += hasColor ? 3 : 0;
+	clodmesh.vertex_attributes_stride += hasColor ? sizeof(glm::vec3) : 0;
+	clodmesh.attribute_count += hasUV ? 2 : 0;
+	clodmesh.vertex_attributes_stride += hasUV ? sizeof(glm::vec2) : 0;
+	auto attribute_weights = reinterpret_cast<float*>(malloc(clodmesh.attribute_count * sizeof(float)));
+	auto vertex_attributes = reinterpret_cast<unsigned char*>(malloc(clodmesh.vertex_count * clodmesh.vertex_attributes_stride));
+	if (hasNormal) {
+		attribute_weights[0] = 1.0f;
+		attribute_weights[1] = 1.0f;
+		attribute_weights[2] = 1.0f;
+		size_t normals_size = clodmesh.vertex_count * sizeof(glm::vec3);
+		glm::vec3* normals = reinterpret_cast<glm::vec3*>(malloc(normals_size));
+		CUresult result = cuMemcpyDtoH(normals, mesh.cptr_normal, normals_size);
+		CURuntime::assertCudaSuccess(result);
+		for (int i = 0; i < clodmesh.vertex_count; i++) {
+			memcpy(vertex_attributes + i * clodmesh.vertex_attributes_stride, normals + i, sizeof(glm::vec3));
+		}
+	}
+	if (hasColor) {
+		size_t colors_size = clodmesh.vertex_count * sizeof(uint32_t);
+		uint32_t* colors = reinterpret_cast<uint32_t*>(malloc(colors_size));
+		CUresult result = cuMemcpyDtoH(colors, mesh.cptr_color, colors_size);
+		CURuntime::assertCudaSuccess(result);
+		size_t byte_offset = hasNormal ? sizeof(glm::vec3) : 0;
+		size_t size_offset = hasNormal ? 3 : 0;
+		attribute_weights[size_offset] = 1.0f;
+		attribute_weights[size_offset+1] = 1.0f;
+		attribute_weights[size_offset+2] = 1.0f;
+		for (int i = 0; i < clodmesh.vertex_count; i++) {
+			uint32_t c = colors[i];
+			glm::vec3 color{
+				float((c >>  0) & 0xff),
+				float((c >>  8) & 0xff),
+				float((c >> 16) & 0xff)
+			};
+			color /= 255.0f;
+			memcpy(vertex_attributes + i * clodmesh.vertex_attributes_stride + byte_offset, &color, sizeof(glm::vec3));
+		}
+	}
+	if (hasUV) {
+		size_t uvs_size = clodmesh.vertex_count * sizeof(glm::vec2);
+		glm::vec2* uvs = reinterpret_cast<glm::vec2*>(malloc(uvs_size));
+		CUresult result = cuMemcpyDtoH(uvs, mesh.cptr_uv, uvs_size);
+		CURuntime::assertCudaSuccess(result);
+		size_t byte_offset = hasNormal ? sizeof(glm::vec3) : 0;
+		byte_offset += hasColor ? sizeof(glm::vec3) : 0;
+		size_t size_offset = hasNormal ? 3 : 0;
+		size_offset += hasColor ? 3 : 0;
+		attribute_weights[size_offset] = 10.0f;
+		attribute_weights[size_offset + 1] = 10.0f;
+		for (int i = 0; i < clodmesh.vertex_count; i++) {
+			memcpy(vertex_attributes + i * clodmesh.vertex_attributes_stride + byte_offset, uvs + i, sizeof(glm::vec2));
+		}
+	}
+	clodmesh.attribute_weights = attribute_weights;
+	clodmesh.vertex_attributes = reinterpret_cast<float*>(vertex_attributes);
 
 	ClusterLodContext* context = new ClusterLodContext();
 	context->mesh = &mesh;
