@@ -160,8 +160,8 @@ Mesh ClusterLodMeshFactory::createClusterLod(Mesh& mesh) {
 		byte_offset += hasColor ? sizeof(glm::vec3) : 0;
 		size_t size_offset = hasNormal ? 3 : 0;
 		size_offset += hasColor ? 3 : 0;
-		attribute_weights[size_offset] = 10.0f;
-		attribute_weights[size_offset + 1] = 10.0f;
+		attribute_weights[size_offset] = 50.0f;
+		attribute_weights[size_offset + 1] = 50.0f;
 		for (int i = 0; i < clodmesh.vertex_count; i++) {
 			memcpy(vertex_attributes + i * clodmesh.vertex_attributes_stride + byte_offset, uvs + i, sizeof(glm::vec2));
 		}
