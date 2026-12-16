@@ -163,14 +163,14 @@ void drawTrianglesVisbuffer(
 	clodargs.mesh_count = meshes.size();
 	clodargs.active_clusters = (ClodTraversalResult*)cptr_active_clusters;
 	clodargs.active_clusters_size = (uint32_t*)cptr_active_clusters_size;
-	clodargs.processed_groups = 0; // TODO
-	clodargs.processed_meshes = 0; // TODO
+	clodargs.processed_groups = 0; // TODO(abc013)
+	clodargs.processed_meshes = 0; // TODO(abc013)
 	clodargs.errorOverDistanceThreshold = makeerrorterm(target);
 	clodargs.errorScale = CuRastSettings::clodErrorScale;
 	clodargs.target = target;
 
 	string strTraversal = "kernel_traverse_clod_groups";
-	traversal_prog->launch(strTraversal, vector<void*>{&clodargs}, {.gridsize = static_cast<uint32_t>(meshes.size()), .blocksize = 1});
+	traversal_prog->launch(strTraversal, vector<void*>{&clodargs}, {.gridsize = static_cast<uint32_t>(meshes.size()), .blocksize = 256}); // TODO(abc013): Find proper blocksize
 
 	uint32_t active_clusters_size = 0;
 
